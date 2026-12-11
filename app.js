@@ -88,7 +88,12 @@ function markBounds() {
     ? number(player.duration)
     : "";
 }
+let sourceWidth = 0,
+  sourceHeight = 0,
+  captureVideo = null;
 function metadata() {
+  sourceWidth = player.videoWidth;
+  sourceHeight = player.videoHeight;
   byId("details").textContent =
     `${player.videoWidth} × ${player.videoHeight} · ${clock(player.duration)}`;
   markBounds();
@@ -108,11 +113,24 @@ byId("pick").onchange = () => {
   if (!file || activeJob) return;
   player.pause();
   sourceVersion++;
+  sourceWidth = sourceHeight = 0;
   timeline = null;
   indexPromise = null;
   sourceFile = file;
   const oldURL = sourceURL;
-  sourceURL = URL.createObjectURL(file);
+  const extension = file.name.split(".").pop().toLowerCase();
+  const knownTypes = {
+    mp4: "video/mp4",
+    m4v: "video/mp4",
+    mov: "video/quicktime",
+    webm: "video/webm",
+  };
+  const playbackBlob = file.slice(
+    0,
+    file.size,
+    knownTypes[extension] || file.type,
+  );
+  sourceURL = URL.createObjectURL(playbackBlob);
   player.removeAttribute("poster");
   player.src = sourceURL;
   player.load();
@@ -194,13 +212,13 @@ async function ensureIndex() {
 function checkJob(signal) {
   if (signal.aborted) throw new DOMException("已取消", "AbortError");
 }
-function eventOrAbort(type, signal, action) {
+function eventOrAbort(type, signal, action, media = player) {
   return new Promise((resolve, reject) => {
     checkJob(signal);
     const finish = (error) => {
       clearTimeout(timer);
-      player.removeEventListener(type, done);
-      player.removeEventListener("error", failed);
+      media.removeEventListener(type, done);
+      media.removeEventListener("error", failed);
       signal.removeEventListener("abort", aborted);
       if (error) reject(error);
       else resolve();
@@ -212,8 +230,8 @@ function eventOrAbort(type, signal, action) {
       () => finish(Error("读取画面超时，请先播放一下视频再重试。")),
       15000,
     );
-    player.addEventListener(type, done);
-    player.addEventListener("error", failed);
+    media.addEventListener(type, done);
+    media.addEventListener("error", failed);
     signal.addEventListener("abort", aborted);
     try {
       action?.();
@@ -222,43 +240,87 @@ function eventOrAbort(type, signal, action) {
     }
   });
 }
-async function seek(time, signal) {
+async function seek(time, signal, media = player) {
   checkJob(signal);
-  player.pause();
+  media.pause();
   const target = Math.min(
     Math.max(0, time),
-    Math.max(0, player.duration - 0.000001),
+    Math.max(0, media.duration - 0.000001),
   );
-  if (player.seeking || Math.abs(player.currentTime - target) > 0.000002)
-    await eventOrAbort("seeked", signal, () => {
-      player.currentTime = target;
-    });
-  if (player.readyState < 2) {
-    await eventOrAbort("loadeddata", signal, () => {
-      player.preload = "auto";
-    });
+  if (media.seeking || Math.abs(media.currentTime - target) > 0.000002)
+    await eventOrAbort(
+      "seeked",
+      signal,
+      () => {
+        media.currentTime = target;
+      },
+      media,
+    );
+  if (media.readyState < 2) {
+    await eventOrAbort(
+      "loadeddata",
+      signal,
+      () => {
+        media.preload = "auto";
+      },
+      media,
+    );
   }
-  updateClock();
+  if (media === player) updateClock();
 }
-async function seekFrame(index, signal) {
+async function seekFrame(index, signal, media = player) {
   const times = await ensureIndex();
   checkJob(signal);
   if (!times?.length) throw Error(unavailableIndex);
   if (!Number.isSafeInteger(index) || index < 0 || index >= times.length)
     throw Error(`帧号范围为 1 至 ${times.length}。`);
   const stop = times[index + 1] ?? player.duration;
-  await seek((times[index] + stop) / 2, signal);
+  await seek((times[index] + stop) / 2, signal, media);
 }
-function pixels() {
-  if (!player.videoWidth || !player.videoHeight || player.readyState < 2)
+// Some mobile WebKit decoders adapt the video bitmap to the visible player size.
+// Use a source-sized video for snapshots when that happens. One decoder serves a whole batch.
+async function getCaptureVideo(signal) {
+  if (captureVideo) return captureVideo;
+  if (player.videoWidth === sourceWidth && player.videoHeight === sourceHeight)
+    return player;
+  const media = document.createElement("video");
+  captureVideo = media;
+  media.className = "frame-decoder";
+  media.width = sourceWidth;
+  media.height = sourceHeight;
+  media.setAttribute("aria-hidden", "true");
+  media.preload = "auto";
+  media.playsInline = true;
+  media.muted = true;
+  document.body.append(media);
+  await eventOrAbort(
+    "loadeddata",
+    signal,
+    () => {
+      media.src = player.currentSrc;
+      media.load();
+    },
+    media,
+  );
+  return media;
+}
+function releaseCaptureVideo() {
+  if (!captureVideo) return;
+  captureVideo.removeAttribute("src");
+  captureVideo.load();
+  captureVideo.remove();
+  captureVideo = null;
+}
+function pixels(media) {
+  if (!media.videoWidth || !media.videoHeight || media.readyState < 2)
     throw Error("请先播放视频或选择一个可解码的画面。");
   const canvas = document.createElement("canvas");
-  canvas.width = player.videoWidth;
-  canvas.height = player.videoHeight;
+  canvas.width = media.videoWidth;
+  canvas.height = media.videoHeight;
   return new Promise((resolve, reject) => {
     const ctx = canvas.getContext("2d", { alpha: false });
     if (!ctx) throw Error("手机可用内存不足以保存这张全尺寸图。");
-    ctx.drawImage(player, 0, 0, canvas.width, canvas.height);
+    ctx.drawImage(media, 0, 0, canvas.width, canvas.height);
     canvas.toBlob((blob) => {
       canvas.width = canvas.height = 1;
       if (blob) resolve(blob);
@@ -318,7 +380,9 @@ async function still(signal, specific) {
     const time = player.currentTime;
     await seek(time, signal);
   }
-  const blob = await pixels();
+  const media = await getCaptureVideo(signal);
+  if (media !== player) await seek(player.currentTime, signal, media);
+  const blob = await pixels(media);
   checkJob(signal);
   const suffix = timeline?.length
     ? `第${frameIndex() + 1}帧`
@@ -340,11 +404,12 @@ async function imageBatch(signal, range, stride) {
     );
   const zip = new ImageArchive(),
     rows = ["frame,seconds,file"];
+  const media = await getCaptureVideo(signal);
   let total = 0;
   for (let i = first, n = 0; i < last; i += stride) {
     notify(`正在提取 ${++n} / ${count} 张画面…`);
-    await seekFrame(i, signal);
-    const image = await pixels();
+    await seekFrame(i, signal, media);
+    const image = await pixels(media);
     checkJob(signal);
     total += image.size;
     if (total > 128 * 1024 * 1024)
@@ -408,6 +473,7 @@ async function run(action) {
       error.name !== "AbortError",
     );
   } finally {
+    releaseCaptureVideo();
     activeJob = null;
     updateControls();
   }

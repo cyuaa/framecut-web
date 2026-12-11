@@ -1,0 +1,164 @@
+<!doctype html>
+<html lang="zh-CN">
+  <head>
+    <meta charset="utf-8" />
+    <meta
+      name="viewport"
+      content="width=device-width, initial-scale=1, viewport-fit=cover"
+    />
+    <meta name="theme-color" content="#171d20" />
+    <meta name="referrer" content="no-referrer" />
+    <meta
+      http-equiv="Content-Security-Policy"
+      content="default-src 'self'; script-src 'self' blob: 'wasm-unsafe-eval'; style-src 'self'; img-src 'self' blob: data:; media-src 'self' blob:; connect-src 'self' https://unpkg.com https://cdn.jsdelivr.net; worker-src 'self'; object-src 'none'; base-uri 'none'; form-action 'none'"
+    />
+    <link rel="icon" href="./assets/icon.png" />
+    <link rel="apple-touch-icon" href="./assets/icon.png" />
+    <link rel="stylesheet" href="./style.css" />
+    <script type="module" src="./app.js"></script>
+    <title>帧刻 · 随身剪辑台</title>
+  </head>
+  <body>
+    <header>
+      <div class="bar">
+        <div class="brand">
+          <img src="./assets/icon.png" width="35" height="35" alt="" /><b
+            >帧刻</b
+          ><span lang="en">Framecut</span>
+        </div>
+        <a href="#exports">导出记录 <b id="count">0</b></a>
+      </div>
+    </header>
+    <main>
+      <div class="intro">
+        <div>
+          <h1>随身剪辑台</h1>
+          <p>从相册或“文件”选择视频，在这台设备上剪辑。</p>
+        </div>
+        <label class="import" for="pick"
+          >＋ 选择视频<input
+            id="pick"
+            type="file"
+            accept="video/*,.mov,.mp4,.m4v,.webm"
+        /></label>
+      </div>
+      <div class="grid">
+        <div class="column">
+          <section class="viewer" aria-label="视频预览">
+            <div class="source">
+              <strong id="source">山路行车示例</strong
+              ><span id="details">读取素材中…</span>
+            </div>
+            <div class="screen">
+              <video
+                id="video"
+                src="./assets/road.mp4"
+                poster="./assets/road.jpg"
+                controls
+                playsinline
+                preload="metadata"
+                aria-label="素材播放器"
+              ></video>
+            </div>
+            <div class="readout">
+              <output id="clock">00:00.000</output
+              ><span id="frame">按时间预览</span>
+            </div>
+            <div class="transport">
+              <button id="prev" title="上一帧">上一帧</button
+              ><button id="next" title="下一帧">下一帧</button
+              ><label class="speed"
+                >播放倍速<select id="rate" aria-label="播放倍速"></select
+              ></label>
+            </div>
+            <button class="capture" id="still">保存当前帧 PNG</button
+            ><small id="frameHint">PNG 使用源视频的显示分辨率。</small>
+          </section>
+          <section>
+            <div class="heading"><h2>剪辑指令</h2></div>
+            <form id="commandForm">
+              <label class="sr" for="command">剪辑指令</label
+              ><input
+                id="command"
+                type="text"
+                maxlength="140"
+                placeholder="例如，把第 2 到 8 秒剪成 2 倍速"
+                autocomplete="off"
+                required
+              /><button>生成计划</button>
+            </form>
+            <div id="plan" hidden>
+              <span id="planText"></span
+              ><button id="execute" class="accent">执行计划</button>
+            </div>
+          </section>
+        </div>
+        <div class="column">
+          <section>
+            <div class="heading">
+              <h2>剪辑选区</h2>
+              <button class="link" id="reset">重置选区</button>
+            </div>
+            <div class="bounds">
+              <label
+                >入点（秒）<input
+                  id="start"
+                  inputmode="decimal"
+                  type="number"
+                  min="0"
+                  step="any"
+                  value="0"
+                /><button id="markIn">用当前位置</button></label
+              ><label
+                >出点（秒）<input
+                  id="end"
+                  inputmode="decimal"
+                  type="number"
+                  min="0"
+                  step="any"
+                  value="12"
+                /><button id="markOut">用当前位置</button></label
+              >
+            </div>
+            <div class="row">
+              <label for="speed">成片倍速</label
+              ><select id="speed"></select>
+            </div>
+            <div class="row">
+              <label for="audio">保留原声</label
+              ><input
+                type="checkbox"
+                id="audio"
+                checked
+                aria-label="保留原声"
+              />
+            </div>
+            <button id="clip" class="accent wide">导出 MP4 片段</button
+            ><small id="estimate">精确剪辑首次按需下载约 32 MB 编码器。</small>
+            <details>
+              <summary>批量保存原帧</summary>
+              <div class="row">
+                <label for="stride">每隔几帧取一张</label
+                ><input id="stride" type="number" min="1" step="1" value="1" />
+              </div>
+              <button id="batch" class="wide">导出选区 PNG 压缩包</button
+              ><small>每包最多 120 张，并附帧号与时间表。</small>
+            </details>
+          </section>
+          <section id="exports">
+            <div class="heading">
+              <h2>导出记录</h2>
+              <span class="tiny">本次会话</span>
+            </div>
+            <p id="empty">完成后在这里点“保存”，存到相册或“文件”。</p>
+            <ul id="results"></ul>
+          </section>
+        </div>
+      </div>
+      <div id="statusBox" class="status" hidden>
+        <span id="status" role="status" aria-live="polite"></span
+        ><button id="cancel" hidden>取消</button>
+      </div>
+    </main>
+  </body>
+</html>

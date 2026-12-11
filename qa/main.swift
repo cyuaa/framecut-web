@@ -27,11 +27,11 @@ final class Probe: UIResponder, UIApplicationDelegate, WKNavigationDelegate {
     func webView(_ webView: WKWebView, didFinish navigation: WKNavigation!) {
         guard !started else { return }; started = true
         let script = try! String(contentsOf: Bundle.main.url(forResource: "scenario", withExtension: "js")!, encoding: .utf8)
-        webView.callAsyncJavaScript(script, arguments: [:], in: nil, contentWorld: .page) { result in
-            switch result {
-            case .success(let value): self.report(String(describing: value))
-            case .failure(let error): self.report("FAIL \(error)")
-            }
+        Task { @MainActor in
+            do {
+                let value = try await webView.callAsyncJavaScript(script, arguments: [:], in: nil, contentWorld: .page)
+                self.report(String(describing: value ?? "FAIL missing verdict"))
+            } catch { self.report("FAIL \(error)") }
         }
     }
     func webView(_ webView: WKWebView, didFailProvisionalNavigation navigation: WKNavigation!, withError error: Error) { report("FAIL loading public URL: \(error)") }

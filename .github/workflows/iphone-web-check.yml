@@ -1,0 +1,15 @@
+name: Check public editor on iPhone
+on:
+  push:
+    branches: [qa/iphone-web-check]
+permissions:
+  contents: read
+jobs:
+  safari-engine:
+    runs-on: macos-15
+    timeout-minutes: 12
+    steps:
+      - uses: actions/checkout@v4
+      - name: Exercise the hosted editing and export controls
+        shell: bash
+        run: bash qa/simulator.sh
